@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <title>تطبيق الطقس</title>
+  <style>
+body{
+    font-family: sans-serif;
+    background:#0f172a;
+    color:#f8fafc;
+    max-width:460px;
+    margin:40px auto;
+    padding:16px
+}
+form{
+    display:flex;
+    gap:8px
+}
+
+    input{
+        flex:1;
+        padding:10px;
+        border-radius:8px;
+        border:0
+    }
+button {
+    padding: 10px 14px;
+    border-radius: 8px;
+    border:0;
+    background: #2563eb;
+    color: #fff;
+    cursor:pointer
+
+}
+.box {
+    background:#1e293b;
+    padding:14px;
+    border-radius:10px;
+    margin-top:14px}
+
+.err{
+    background:#450a0a;
+    color:#fecaca}
+.chips{
+    display:flex;flex-wrap:wrap;gap:6px;
+    margin-top:8px}
+
+.chip{
+    background :#334155;
+    padding:5px 10px;
+    border-radius:999px;
+    font-size:13px;
+    cursor:pointer
+}
+</style>
+</head>
+<body>
+    <h2>تطبيق الطقس</h2>
+    <form id="weather-form">
+        <input id="city-input" placeholder="اكتب اسم المدينة مثلاً (London او Gaza أو Tokyo)"required>
+        <button type="submit">بحث</button>
+    </form>
+    <div id="status" class="box" aria-live="polite">ابحث عن مدينة لعرض الطقس</div>
+    <div class="box"><div> عمليات البحث الأخيرة</div><div id="history" class="chips"></div>
+    </div>
+
+    <script>
+        const STORAGE = { history: "weather_history-v1"};
+        const form = document.getElementById("weather-form"), input= document.getElementById("city-input");
+        const statusEl = document.getElementById("status"), historyEl = document.getElementById("history");
+        let lastCity = "";
+        const loadData = (k, fb) => { try { return JSON.parse(localStorage.getItem(k)) ?? fb; } catch { return fb; } };
+        const saveData = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+        const getJson = async url => { const r = await fetch(url); if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); };
+        function showState(html, isErr = false, retry =false) { statusEl.className = isErr ?"box err" : "box";
+          statusEl.innerHTML = html + (retry ? '<br><button id="retry-btn" type="button" style="margin-top:8px">إعادة المحاولة</button>' : "");
+}
+function renderHistory(){
+    const list =loadData(STORAGE.history,[]);
+    historyEl.replaceChildren(...list.map(c =>{
+        const b =document.createElement("button"); b.type = "button"; b.className ="chip";
+        b.dataset.city = c; b.textContent = c; return b;
+    }))  
+}
+async function loadWeather(city) {
+  lastCity = city;
+  showState("جاري التحميل...");
+
+try {
+    const geo = await getJson(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1`);
+    if (!geo.results?.length) return showState("المدينة غير موجودة",true);
+    const {
+        latitude, longitude, name , country} = geo.results[0];
+        const w = await getJson(`https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m,wind_speed_10m`);
+        const { temperature_2m: t, wind_speed_10m: wind} = w.current;
+        showState(`<strong>${name}, ${country}</strong><br>الحرارة: ${t}°C<br>الرياح: ${wind} km/h`);
+        const next = [name, ...loadData(STORAGE.history, []).filter(x => x.toLowerCase() !== name.toLowerCase())].slice(0, 6);
+        saveData(STORAGE.history,next);
+        renderHistory();
+    }
+    catch {
+        const hint = location.protocol === "file:"?"افتح الصفحة عبر Live Serverفي VS Code.": "";
+        showState("تعذر جلب بيانات الطقس."+ hint,true,true);
+    }
+}
+    form.addEventListener("submit", e=> {e.preventDefault(); const c =input.value.trim(); if (c) loadWeather(c); });
+    historyEl.addEventListener("click", e => { const b = e.target.closest("[data-city]"); if (b) loadWeather(b.dataset.city); });
+    statusEl.addEventListener("click", e => { if (e.target.id === "retry-btn" && lastCity) loadWeather(lastCity); });
+    renderHistory();
+    const first = loadData(STORAGE.history,[])[0];
+    if (first) loadWeather(first);
+    
+    </script>
+    </body>
+    </html>
